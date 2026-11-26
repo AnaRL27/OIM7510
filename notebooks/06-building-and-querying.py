@@ -100,7 +100,7 @@ def _(mo, pl, requests):
         town_rows = pl.DataFrame(_records).select(town_columns)
 
     county_rows.shape, town_rows.shape
-    return
+    return county_rows, town_rows
 
 
 @app.cell(hide_code=True)
@@ -130,13 +130,15 @@ def _(mo):
 
 
 @app.cell
-def _(duckdb, mo):
+def _(county_rows, duckdb, mo, town_rows):
     # rebuild the database file fresh each run
     _file = mo.notebook_dir().parent / "data" / "ma-towns.duckdb"
     _file.parent.mkdir(exist_ok=True)
     _file.unlink(missing_ok=True)
 
     with duckdb.connect(_file) as _con:
+        _con.register("county_rows", county_rows)
+        _con.register("town_rows", town_rows)
         _con.execute("""
             CREATE TABLE counties (
                 name                      VARCHAR PRIMARY KEY,
@@ -406,6 +408,55 @@ def _(mo):
 
     **Going further.** Answer one question of your own about the towns with `GROUP BY`, and check it in polars on `town_rows`. Or download the TV show database from [Downloads](https://oim7510.github.io/downloads/), keep it out of your repository, and answer the two TV show questions from the topic slides.
     """)
+    return
+
+
+@app.cell
+def _(ask):
+    ask("""
+        SELECT c.name AS county, count(*) AS towns_counted, c.towns AS towns_in_counties
+        FROM towns AS t
+        JOIN counties AS c ON t.county = c.name
+        GROUP BY c.name, c.towns
+        ORDER BY towns_counted DESC
+    """)
+    return
+
+
+@app.cell
+def _(ask):
+    ask("""
+        SELECT sum(towns_counted) AS total_towns
+        FROM (SELECT county, count(*) AS towns_counted FROM towns GROUP BY county)
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    The sum equals 351, the number of rows in `towns`, because `GROUP BY county` puts every row of `towns` into exactly one group: every town names exactly one county. Adding each group's count back up is the same as counting every row once.
+    """)
+    return
+
+
+@app.cell
+def _(ask):
+    ask("""
+        SELECT county,
+               sum(population) AS total_population,
+               round(100.0 * sum(CASE WHEN average_single_family_bill_dollars > 10000 THEN population ELSE 0 END)
+                     / sum(population), 1) AS pct_in_high_bill_towns
+        FROM towns
+        GROUP BY county
+        ORDER BY county
+    """)
+    return
+
+
+@app.cell
+def _(ask):
+    ask("SELECT sum(population) AS total_population FROM towns")
     return
 
 
